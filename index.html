@@ -1,0 +1,422 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Gestione Commesse Multi-Cliente</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/Sortable/1.15.2/Sortable.min.js"></script>
+    
+    <style>
+        :root {
+            --bg-color: #0079bf;
+            --sidebar-bg: #005c91;
+            --board-bg: #ebecf0;
+            --card-bg: #ffffff;
+            --text-main: #172b4d;
+            --text-sub: #5e6c84;
+            --btn-add: #5aac44;
+            --btn-add-hover: #519839;
+            --btn-danger: #eb5a46;
+            --btn-pdf: #0052cc;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            margin: 0;
+            padding: 0;
+            color: #333;
+            display: flex;
+            height: 100vh;
+            overflow: hidden; 
+        }
+
+        /* --- SIDEBAR CLIENTI --- */
+        #sidebar { width: 250px; background-color: var(--sidebar-bg); color: white; display: flex; flex-direction: column; padding: 20px 10px; box-shadow: 2px 0 5px rgba(0,0,0,0.2); z-index: 10; }
+        #sidebar h2 { margin-top: 0; font-size: 18px; text-align: center; border-bottom: 1px solid rgba(255,255,255,0.2); padding-bottom: 10px; }
+        .btn-new-client { background-color: transparent; border: 1px dashed white; color: white; padding: 10px; border-radius: 5px; cursor: pointer; margin-bottom: 15px; transition: background 0.2s; }
+        .btn-new-client:hover { background-color: rgba(255,255,255,0.1); }
+        #clientList { list-style: none; padding: 0; margin: 0; overflow-y: auto; flex-grow: 1; }
+        .client-item { display: flex; justify-content: space-between; align-items: center; padding: 10px; background-color: rgba(0,0,0,0.1); margin-bottom: 5px; border-radius: 5px; cursor: pointer; transition: background 0.2s; }
+        .client-item:hover { background-color: rgba(0,0,0,0.2); }
+        .client-item.active { background-color: rgba(255,255,255,0.2); font-weight: bold; border-left: 4px solid white; }
+        .client-name { flex-grow: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .btn-del-client { background: none; border: none; color: #ff9999; cursor: pointer; font-size: 14px; padding: 0 5px; }
+        .btn-del-client:hover { color: #ff4d4d; }
+
+        /* --- AREA PRINCIPALE (BACHECA) --- */
+        #main-area { flex-grow: 1; background-color: var(--bg-color); display: flex; flex-direction: column; padding: 20px; overflow: hidden; }
+        #empty-state { display: flex; justify-content: center; align-items: center; height: 100%; color: white; font-size: 20px; text-align: center; flex-direction: column; gap: 15px; }
+        #board-container { display: none; flex-direction: column; height: 100%; }
+
+        header { color: white; margin-bottom: 15px; flex-shrink: 0; }
+        .header-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px; }
+        .control-panel { background-color: rgba(255, 255, 255, 0.2); padding: 15px; border-radius: 8px; display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+        input[type="text"], input[type="date"], textarea { padding: 10px; border-radius: 5px; border: 1px solid #ccc; font-family: inherit; }
+        button { padding: 10px 15px; color: white; border: none; border-radius: 5px; cursor: pointer; font-weight: bold; transition: transform 0.1s; }
+        button:active { transform: scale(0.98); }
+        .btn-add { background-color: var(--btn-add); }
+        .btn-danger { background-color: var(--btn-danger); }
+        .btn-pdf { background-color: var(--btn-pdf); }
+
+        /* Bacheca e Colonne */
+        .board-wrapper { flex-grow: 1; overflow-y: hidden; }
+        .board { display: flex; gap: 15px; overflow-x: auto; overflow-y: hidden; height: 100%; padding-bottom: 15px; align-items: flex-start; }
+        .column { background-color: var(--board-bg); border-radius: 8px; min-width: 280px; max-width: 280px; padding: 10px; display: flex; flex-direction: column; gap: 10px; max-height: calc(100vh - 200px); }
+        .column h3 { margin: 0; font-size: 15px; color: var(--text-main); border-bottom: 2px solid #dfe1e6; padding-bottom: 5px; }
+        .drop-zone { flex-grow: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; min-height: 80px; padding-bottom: 20px; }
+        
+        /* Schede */
+        .card {
+            background-color: var(--card-bg); padding: 12px; border-radius: 5px; box-shadow: 0 1px 3px rgba(9,30,66,0.3);
+            cursor: grab; position: relative; border-left: 4px solid var(--bg-color); flex-shrink: 0;
+        }
+        .card:active { cursor: grabbing; }
+        
+        /* Stile durante il trascinamento generato da SortableJS */
+        .sortable-ghost { opacity: 0.3; background-color: #f4f5f7; border: 2px dashed #005c91; }
+        .sortable-drag { box-shadow: 0 10px 20px rgba(0,0,0,0.3); cursor: grabbing !important; }
+
+        .card-title { font-weight: bold; font-size: 14px; color: var(--text-main); padding-right: 20px; margin-bottom: 5px;}
+        .card-edit-icon { position: absolute; top: 8px; right: 8px; font-size: 16px; color: #a0a0a0; cursor: pointer; opacity: 0; transition: opacity 0.2s; }
+        .card:hover .card-edit-icon { opacity: 1; }
+        .card-date { font-size: 12px; color: #c92a2a; font-weight: bold; margin-bottom: 6px; }
+        .card-notes { font-size: 12px; color: var(--text-sub); background-color: #f4f5f7; padding: 8px; border-radius: 4px; border: 1px solid #dfe1e6; white-space: pre-wrap; word-wrap: break-word; max-height: 250px; overflow-y: auto; margin-top: 5px; }
+
+        /* Modale */
+        .modal-overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.6); display: none; justify-content: center; align-items: center; z-index: 1000; }
+        .modal-overlay.open { display: flex; }
+        .modal-content { background: white; padding: 25px; border-radius: 8px; width: 90%; max-width: 500px; }
+        .modal-header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #eee; padding-bottom: 10px; margin-bottom: 15px;}
+        .close-modal { font-size: 24px; background: none; border: none; cursor: pointer; }
+        .form-group { display: flex; flex-direction: column; gap: 5px; margin-bottom: 10px; }
+        .form-group label { font-size: 13px; font-weight: bold; color: var(--text-sub); }
+        .modal-body textarea { resize: vertical; min-height: 100px; }
+        .modal-footer { margin-top: 20px; display: flex; justify-content: flex-end; gap: 10px; }
+    </style>
+</head>
+<body>
+
+    <div id="sidebar">
+        <h2>I Tuoi Clienti</h2>
+        <button class="btn-new-client" onclick="createNewClient()">+ Nuovo Cliente</button>
+        <ul id="clientList"></ul>
+    </div>
+
+    <div id="main-area">
+        <div id="empty-state">
+            <div>👈 Seleziona un cliente dalla barra laterale</div>
+            <div style="font-size: 14px; opacity: 0.8;">oppure creane uno nuovo per iniziare.</div>
+        </div>
+
+        <div id="board-container">
+            <header>
+                <div class="header-top">
+                    <div>
+                        <h2 style="margin-top: 0;" id="clientNameDisplay">Gestione Commesse: </h2>
+                        <div style="font-size: 13px; opacity: 0.8;">Trascina l'intera scheda per spostarla. Clicca ✎ per modificarla.</div>
+                    </div>
+                    <div>
+                        <button class="btn-pdf" onclick="exportStructuredPDF()">📄 Esporta Report Formale in PDF</button>
+                    </div>
+                </div>
+                <div class="control-panel">
+                    <input type="text" id="taskTitle" placeholder="Titolo Commessa" style="width: 150px;">
+                    <input type="date" id="taskDate" title="Scadenza">
+                    <input type="text" id="taskNotes" placeholder="Copia qui testo, link, note..." style="width: 250px;">
+                    <button class="btn-add" onclick="addTask()">+ Aggiungi Scheda</button>
+                    <button class="btn-danger" style="margin-left:auto;" onclick="clearActiveBoard()">🗑️ Svuota Bacheca</button>
+                </div>
+            </header>
+
+            <div class="board-wrapper">
+                <div class="board" id="main-board">
+                    <div class="column">
+                        <h3>📥 Nuove Richieste</h3>
+                        <div class="drop-zone" id="col-1"></div>
+                    </div>
+                    <div class="column">
+                        <h3>🚀 Apertura (Setup)</h3>
+                        <div class="drop-zone" id="col-2"></div>
+                    </div>
+                    <div class="column">
+                        <h3>⚙️ In Lavorazione</h3>
+                        <div class="drop-zone" id="col-3"></div>
+                    </div>
+                    <div class="column">
+                        <h3>⏳ In Attesa Cliente</h3>
+                        <div class="drop-zone" id="col-4"></div>
+                    </div>
+                    <div class="column">
+                        <h3>🏁 In Chiusura</h3>
+                        <div class="drop-zone" id="col-5"></div>
+                    </div>
+                    <div class="column">
+                        <h3>💰 Da Fatturare</h3>
+                        <div class="drop-zone" id="col-6"></div>
+                    </div>
+                    <div class="column">
+                        <h3>✅ Archiviate</h3>
+                        <div class="drop-zone" id="col-7"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="modal-overlay" id="editModal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3 style="margin:0;">Modifica Scheda</h3>
+                <button class="close-modal" onclick="closeEditModal()">&times;</button>
+            </div>
+            <div class="modal-body">
+                <input type="hidden" id="editCardId">
+                <div class="form-group">
+                    <label>Titolo Commessa</label>
+                    <input type="text" id="editTitle">
+                </div>
+                <div class="form-group">
+                    <label>Data Scadenza</label>
+                    <input type="date" id="editDate">
+                </div>
+                <div class="form-group">
+                    <label>Note Complete</label>
+                    <textarea id="editNotes"></textarea>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button style="background: #eb5a46;" onclick="deleteActiveCard()">🗑️ Elimina Scheda</button>
+                <div style="flex-grow:1;"></div>
+                <button style="background: #888;" onclick="closeEditModal()">Annulla</button>
+                <button class="btn-add" onclick="saveEditedCard()">💾 Salva</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- GESTIONE CLIENTI ---
+        let clients = JSON.parse(localStorage.getItem('kanbanClients')) || [];
+        let activeClientId = null;
+
+        function renderClientList() {
+            const list = document.getElementById('clientList');
+            list.innerHTML = '';
+            clients.forEach(client => {
+                const li = document.createElement('li');
+                li.className = `client-item ${client.id === activeClientId ? 'active' : ''}`;
+                const nameSpan = document.createElement('span');
+                nameSpan.className = 'client-name'; nameSpan.innerText = client.name;
+                nameSpan.onclick = () => selectClient(client.id);
+                const delBtn = document.createElement('button');
+                delBtn.className = 'btn-del-client'; delBtn.innerHTML = '🗑️';
+                delBtn.onclick = (e) => { e.stopPropagation(); deleteClient(client.id, client.name); };
+                li.appendChild(nameSpan); li.appendChild(delBtn); list.appendChild(li);
+            });
+        }
+
+        function createNewClient() {
+            const name = prompt("Inserisci il nome del nuovo Cliente o Azienda:");
+            if (!name || name.trim() === "") return;
+            const newClient = { id: 'client_' + Date.now(), name: name.trim() };
+            clients.push(newClient); localStorage.setItem('kanbanClients', JSON.stringify(clients));
+            selectClient(newClient.id);
+        }
+
+        function deleteClient(id, name) {
+            if(confirm(`⚠️ Vuoi davvero eliminare il cliente "${name}" e TUTTE le sue commesse?`)) {
+                clients = clients.filter(c => c.id !== id);
+                localStorage.setItem('kanbanClients', JSON.stringify(clients));
+                localStorage.removeItem('kanbanBoard_' + id);
+                if (activeClientId === id) {
+                    activeClientId = null;
+                    document.getElementById('empty-state').style.display = 'flex';
+                    document.getElementById('board-container').style.display = 'none';
+                }
+                renderClientList();
+            }
+        }
+
+        function selectClient(id) {
+            activeClientId = id;
+            const client = clients.find(c => c.id === id);
+            document.getElementById('empty-state').style.display = 'none';
+            document.getElementById('board-container').style.display = 'flex';
+            document.getElementById('clientNameDisplay').innerText = `Gestione Commesse: ${client.name}`;
+            renderClientList(); loadBoard();
+        }
+
+        // --- CREAZIONE SCHEDE ---
+        function formatDateHTML(dateString) { return dateString ? new Date(dateString).toLocaleDateString('it-IT') : ""; }
+
+        function createCardElement(id, title, date, notes) {
+            var newCard = document.createElement("div");
+            newCard.className = "card"; 
+            newCard.id = id;
+            // rimosso il comando "draggable=true", ora se ne occupa la libreria
+            
+            var editIcon = document.createElement("span");
+            editIcon.className = "card-edit-icon"; editIcon.innerHTML = "&#9998;";
+            editIcon.addEventListener('click', () => openEditModal(id));
+            newCard.appendChild(editIcon);
+
+            let htmlContent = `<div class="card-title">${title}</div>`;
+            if(date) htmlContent += `<div class="card-date">⏰ Scad: ${formatDateHTML(date)}</div>`;
+            if(notes && notes.trim() !== "") htmlContent += `<div class="card-notes">${notes}</div>`;
+
+            newCard.insertAdjacentHTML('beforeend', htmlContent);
+            newCard.dataset.title = title; newCard.dataset.date = date || ""; newCard.dataset.notes = notes || "";
+            return newCard;
+        }
+
+        function addTask() {
+            if(!activeClientId) return;
+            var titleInput = document.getElementById("taskTitle"), dateInput = document.getElementById("taskDate"), notesInput = document.getElementById("taskNotes");
+            var title = titleInput.value.trim(), date = dateInput.value, notes = notesInput.value.trim();
+            
+            if (title === "") return alert("Il Titolo è obbligatorio!");
+            document.getElementById("col-1").appendChild(createCardElement("task-" + Date.now(), title, date, notes));
+            titleInput.value = ""; dateInput.value = ""; notesInput.value = ""; saveBoard();
+        }
+
+        // --- EDITING MODALE ---
+        const modal = document.getElementById('editModal');
+        function openEditModal(cardId) {
+            const card = document.getElementById(cardId);
+            document.getElementById('editCardId').value = cardId; document.getElementById('editTitle').value = card.dataset.title;
+            document.getElementById('editDate').value = card.dataset.date; document.getElementById('editNotes').value = card.dataset.notes;
+            modal.classList.add('open');
+        }
+        function closeEditModal() { modal.classList.remove('open'); }
+        
+        function saveEditedCard() {
+            const cardId = document.getElementById('editCardId').value, newTitle = document.getElementById('editTitle').value.trim();
+            const newDate = document.getElementById('editDate').value, newNotes = document.getElementById('editNotes').value.trim();
+            if (newTitle === "") return alert("Il titolo non può essere vuoto!");
+            
+            const card = document.getElementById(cardId);
+            card.dataset.title = newTitle; card.dataset.date = newDate; card.dataset.notes = newNotes;
+            
+            card.innerHTML = '';
+            var editIcon = document.createElement("span");
+            editIcon.className = "card-edit-icon"; editIcon.innerHTML = "&#9998;";
+            editIcon.addEventListener('click', () => openEditModal(cardId));
+            card.appendChild(editIcon);
+
+            let htmlContent = `<div class="card-title">${newTitle}</div>`;
+            if(newDate) htmlContent += `<div class="card-date">⏰ Scad: ${formatDateHTML(newDate)}</div>`;
+            if(newNotes !== "") htmlContent += `<div class="card-notes">${newNotes}</div>`;
+            
+            card.insertAdjacentHTML('beforeend', htmlContent);
+            closeEditModal(); saveBoard();
+        }
+
+        function deleteActiveCard() {
+            if(confirm("Eliminare questa scheda?")) {
+                document.getElementById(document.getElementById('editCardId').value).remove();
+                closeEditModal(); saveBoard();
+            }
+        }
+
+        // --- SALVATAGGIO ---
+        function saveBoard() {
+            if(!activeClientId) return;
+            var boardState = {};
+            for (var i = 1; i <= 7; i++) {
+                var colId = "col-" + i;
+                var cards = document.getElementById(colId).querySelectorAll(".card");
+                var colData = [];
+                cards.forEach(card => colData.push({ id: card.id, title: card.dataset.title, date: card.dataset.date, notes: card.dataset.notes }));
+                boardState[colId] = colData;
+            }
+            localStorage.setItem('kanbanBoard_' + activeClientId, JSON.stringify(boardState));
+        }
+
+        function loadBoard() {
+            for(let i=1; i<=7; i++) document.getElementById("col-"+i).innerHTML = '';
+            if(!activeClientId) return;
+            var savedState = localStorage.getItem('kanbanBoard_' + activeClientId);
+            if (savedState) {
+                var boardState = JSON.parse(savedState);
+                for (var colId in boardState) {
+                    var zone = document.getElementById(colId);
+                    boardState[colId].forEach(task => zone.appendChild(createCardElement(task.id, task.title, task.date, task.notes)));
+                }
+            }
+        }
+
+        function clearActiveBoard() {
+            if(!activeClientId) return;
+            if(confirm("Svuotare TUTTA la bacheca di questo cliente?")) { localStorage.removeItem('kanbanBoard_' + activeClientId); loadBoard(); }
+        }
+
+        // --- ESPORTAZIONE PDF ---
+        function exportStructuredPDF() {
+            if(!activeClientId) return;
+            const clientName = document.getElementById('clientNameDisplay').innerText.replace('Gestione Commesse: ', '');
+            const today = new Date().toLocaleDateString('it-IT');
+            let htmlContent = `
+                <div style="padding: 30px 40px; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; color: #333; background-color: #fff;">
+                    <div style="border-bottom: 2px solid #005c91; padding-bottom: 10px; margin-bottom: 30px;">
+                        <h1 style="color: #005c91; margin: 0; font-size: 26px;">Report Situazione Lavori</h1>
+                        <h2 style="margin: 5px 0; color: #333; font-size: 18px;">Cliente: ${clientName}</h2>
+                        <p style="margin: 0; color: #666; font-size: 14px;">Documento generato il: <strong>${today}</strong></p>
+                    </div>`;
+
+            const columns = [
+                { id: 'col-1', name: '📥 Nuove Richieste' }, { id: 'col-2', name: '🚀 Apertura (Setup)' },
+                { id: 'col-3', name: '⚙️ In Lavorazione' }, { id: 'col-4', name: '⏳ In Attesa Cliente' },
+                { id: 'col-5', name: '🏁 In Chiusura' }, { id: 'col-6', name: '💰 Da Fatturare' }, { id: 'col-7', name: '✅ Archiviate' }
+            ];
+
+            let hasTasks = false;
+            columns.forEach(col => {
+                const cards = document.getElementById(col.id).querySelectorAll('.card');
+                if (cards.length > 0) {
+                    hasTasks = true;
+                    htmlContent += `
+                        <div style="margin-bottom: 25px; page-break-inside: avoid;">
+                            <h3 style="background-color: #f4f5f7; border-left: 4px solid #0079bf; padding: 8px 12px; margin: 0 0 10px 0; font-size: 16px; color: #172b4d;">${col.name} (${cards.length})</h3>
+                            <table style="width: 100%; border-collapse: collapse; margin-bottom: 10px; font-size: 14px;">
+                                <tbody>`;
+                    cards.forEach(card => {
+                        const title = card.dataset.title, date = card.dataset.date ? new Date(card.dataset.date).toLocaleDateString('it-IT') : '-', notes = card.dataset.notes ? card.dataset.notes.replace(/\n/g, '<br>') : '-';
+                        htmlContent += `
+                                    <tr style="border-bottom: 1px solid #eee;">
+                                        <td style="padding: 10px; vertical-align: top; width: 35%;"><div style="font-weight: bold; color: #172b4d;">${title}</div><div style="font-size: 12px; color: #c92a2a; margin-top: 4px;">Scadenza: ${date}</div></td>
+                                        <td style="padding: 10px; vertical-align: top; width: 65%;"><div style="color: #5e6c84;">${notes}</div></td>
+                                    </tr>`;
+                    });
+                    htmlContent += `</tbody></table></div>`;
+                }
+            });
+
+            if (!hasTasks) htmlContent += `<p style="text-align:center; color:#888; margin-top: 50px;">Nessuna commessa attiva o archiviata per questo cliente.</p>`;
+            htmlContent += `</div>`;
+
+            var opt = { margin: 0.4, filename: `Report_Commesse_${clientName.replace(/\s+/g, '_')}.pdf`, image: { type: 'jpeg', quality: 0.98 }, html2canvas: { scale: 2, useCORS: true }, jsPDF: { unit: 'in', format: 'a4', orientation: 'portrait' } };
+            html2pdf().set(opt).from(htmlContent).save();
+        }
+
+        // --- AVVIO E INIZIALIZZAZIONE SORTABLE.JS ---
+        window.onload = () => {
+            // Inizializza il nuovo sistema di Drag & Drop per tutte le colonne
+            document.querySelectorAll('.drop-zone').forEach(zone => {
+                new Sortable(zone, {
+                    group: 'shared', // Permette di spostare le schede tra colonne diverse
+                    animation: 150,  // Animazione fluida e visiva durante lo spostamento
+                    ghostClass: 'sortable-ghost', // La classe CSS per "l'ombra" della scheda
+                    dragClass: 'sortable-drag', // La classe CSS per la scheda che stai tenendo
+                    onEnd: function () {
+                        // Quando rilasci la scheda, salva automaticamente la bacheca
+                        saveBoard(); 
+                    }
+                });
+            });
+
+            renderClientList();
+            if(clients.length > 0) document.getElementById('empty-state').style.display = 'flex';
+        };
+    </script>
+</body>
+</html>
